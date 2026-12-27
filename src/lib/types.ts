@@ -65,4 +65,5 @@ export type JournalEntry = {
 
 export type BoardData = { board: Board; cells: Cell[] };
 
-export type Picture = { id: number; alt: string; credit: string; page: string; src: string };
+/** `thumb` is Pixabay's small preview: light enough for the result list and the instant box picture. */
+export type Picture = { id: number; alt: string; credit: string; page: string; src: string; thumb: string };

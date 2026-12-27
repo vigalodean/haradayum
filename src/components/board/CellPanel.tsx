@@ -390,7 +390,7 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
                 }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={h.src} alt="" loading="lazy" />
+                <img src={h.thumb} alt="" loading="lazy" />
               </button>
             ))}
             <div ref={end} className="results-end">

@@ -85,7 +85,10 @@ export async function GET(req: Request) {
       q,
       page,
       more: page * PER_PAGE < Math.min(total, 500) && hits.length > 0,
-      pictures: hits.map((h) => ({ id: h.id, alt: h.tags, credit: h.user, page: h.pageURL, src: h.webformatURL })),
+      pictures: hits.map((h) => ({
+        id: h.id, alt: h.tags, credit: h.user, page: h.pageURL, src: h.webformatURL,
+        thumb: pixabayOnly(h.previewURL) ? h.previewURL : h.webformatURL,
+      })),
     });
   } catch (e) {
     if ((e as Error).message === BUSY) return busy();

@@ -90,7 +90,7 @@ function BoardScreen() {
   };
 
   const pick = async (cell: Cell, p: Picture) => {
-    setPreview(cell.id, p.src);
+    setPreview(cell.id, p.thumb);
     setState(cell.id, "uploading");
     try {
       const patch = await repo.pickPixabay(cell, p.id);
