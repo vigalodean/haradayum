@@ -232,11 +232,17 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
   onPatch: (p: CellPatch, d?: number) => void; onUpload: (f: File) => void; onPick: (p: Pic) => Promise<void>; onRemove: () => void;
 }) {
   const role = roleOf(cell.block, cell.slot);
-  const fallbackText = role === "goal" ? "" : role === "theme" ? map.get(key(4, 4))?.text ?? "" : map.get(key(4, cell.block))?.text ?? "";
+  // The box's own words first, then its theme, then the main goal
+  const goalText = map.get(key(4, 4))?.text ?? "";
+  const themeText = role === "action" ? map.get(key(4, cell.block))?.text ?? "" : "";
+  const fallbackText = role === "action" ? (keywords(themeText) ? themeText : goalText) : role === "theme" ? goalText : "";
   const own = keywords(cell.text);
   const fb = keywords(fallbackText);
   const auto = own || fb;
-  const [q, setQ] = useState(auto);
+  // The person's own search words; null means search with the box's words, as they are typed
+  const [typed, setTyped] = useState<string | null>(null);
+  const q = typed ?? auto;
+  const [shown, setShown] = useState("");
   const [hits, setHits] = useState<Pic[]>([]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -251,20 +257,26 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
 
   const words = [...new Set([own, ...own.split(" "), fb])].filter(Boolean).slice(0, 5);
 
-  const run = async (query: string) => {
+  const empty = role === "goal" ? "Write your goal above and pictures for it appear here." : "Write in this box, or name its theme or goal, and pictures appear here.";
+  const run = async (query: string, fromBox: boolean) => {
     const term = query.trim();
-    if (!term) return setNote(role === "goal" ? "Type a word to search for." : "Type a word to search for, or name the theme first.");
+    if (!term) {
+      ++ask.current;
+      setHits([]);
+      setFound(null);
+      return setNote(fromBox ? empty : "Type a word to search for.");
+    }
     const me = ++ask.current;
     setBusy(true);
     setNote("Searching…");
-    const params = term === auto ? new URLSearchParams({ text: cell.text || fallbackText, theme: fallbackText }) : new URLSearchParams({ q: term });
+    const params = fromBox ? new URLSearchParams({ text: cell.text || fallbackText, theme: fallbackText }) : new URLSearchParams({ q: term });
     try {
       const res = await fetch(`/api/pictures?${params}`);
       const j = await res.json();
       if (me !== ask.current) return;
       if (!res.ok) throw new Error(j.error);
       setHits(j.pictures);
-      setQ(j.q);
+      setShown(j.q);
       setFound({ q: j.q, page: 1, more: j.more });
       list.current?.scrollTo({ top: 0 });
       setNote(j.pictures.length ? "" : "No pictures found. Try a simpler word.");
@@ -303,9 +315,25 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
     }
   };
   const loadMoreRef = useRef(loadMore);
+  const runRef = useRef(run);
   useEffect(() => {
     loadMoreRef.current = loadMore;
+    runRef.current = run;
   });
+
+  // Searches by itself: at once when the tab opens, then shortly after the words stop changing
+  const started = useRef(false);
+  const searchKey = typed === null ? `box|${auto}` : `own|${typed.trim()}`;
+  useEffect(() => {
+    const wait = started.current ? 700 : 0;
+    started.current = true;
+    const t = setTimeout(() => {
+      if (typed === null) runRef.current(auto, true);
+      else if (typed.trim()) runRef.current(typed, false);
+    }, wait);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchKey]);
 
   // Asks for the next page when the end of the list scrolls into view
   useEffect(() => {
@@ -319,15 +347,23 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
   const has = !!cell.image_path;
   return (
     <>
-      <form className="grid gap-3" onSubmit={(e) => (e.preventDefault(), run(q))} role="search">
+      <form className="grid gap-3" onSubmit={(e) => (e.preventDefault(), run(q, typed === null))} role="search">
         <label className="field">
           <span>Search for a picture</span>
-          <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. camera" />
+          <input className="input" value={q} onChange={(e) => setTyped(e.target.value)} placeholder={role === "goal" ? "Your goal's words" : "e.g. camera"} />
+          <span className="t-small muted" style={{ fontWeight: 400 }}>
+            {typed === null ? (auto ? (own ? "Searching with this box's words." : `Searching with the ${role === "action" && keywords(themeText) ? "theme" : "goal"}'s words.`) : empty) : "Searching with your words."}
+          </span>
         </label>
+        {typed !== null && auto && (
+          <button type="button" className="btn btn-sm justify-self-start" onClick={() => setTyped(null)}>
+            Use the box&apos;s words again
+          </button>
+        )}
         {words.length > 0 && (
           <div className="flex flex-wrap gap-2" aria-label="Search one word">
             {words.map((w) => (
-              <button key={w} type="button" className="btn btn-sm" onClick={() => (setQ(w), run(w))}>
+              <button key={w} type="button" className="btn btn-sm" onClick={() => setTyped(w)}>
                 {w}
               </button>
             ))}
@@ -340,7 +376,7 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
 
       {hits.length > 0 && (
         <div className="grid gap-2">
-          <div ref={list} className="results-scroll" tabIndex={0} aria-label={`Pictures for ${q}. Scroll for more.`}>
+          <div ref={list} className="results-scroll" tabIndex={0} aria-label={`Pictures for ${shown}. Scroll for more.`}>
           <div className="results">
             {hits.map((h) => (
               <button
@@ -369,7 +405,7 @@ function PictureTab({ cell, map, url, onPatch, onUpload, onPick, onRemove }: {
           </div>
           </div>
           <p className="t-small muted">
-            “{q}”. Pictures from{" "}
+            “{shown}”. Choose one to put it in the box. Pictures from{" "}
             <a href="https://pixabay.com/" target="_blank" rel="noopener" className="underline underline-offset-4">
               Pixabay
             </a>
